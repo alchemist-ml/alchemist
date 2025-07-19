@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'periodic_table_page.dart';
+import 'database_helper.dart';
+import 'Periodic_table_page.dart';
 
 void main() {
   runApp(MyApp());
@@ -10,7 +11,48 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: BlankPage(),
+      home: MainPage(),
+    );
+  }
+}
+
+class MainPage extends StatefulWidget {
+  @override
+  _MainPageState createState() => _MainPageState();
+}
+
+class _MainPageState extends State<MainPage> {
+  int selectedIndex = 0;
+
+  final List<Widget> pages = [
+    BlankPage(),
+    SettingsPage(),
+  ];
+
+  void onItemTapped(int index) {
+    setState(() {
+      selectedIndex = index;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: pages[selectedIndex],
+      bottomNavigationBar: BottomNavigationBar(
+        currentIndex: selectedIndex,
+        onTap: onItemTapped,
+        items: [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.science),
+            label: 'Reaction',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.settings),
+            label: 'History',
+          ),
+        ],
+      ),
     );
   }
 }
@@ -61,12 +103,17 @@ class _BlankPageState extends State<BlankPage> {
     super.dispose();
   }
 
-  void _handleElementSelected(String element) {
+  void _handleElementSelected(String element) async {
     if (lastFocusedReactant == 1) {
       reactant1Controller.text = element;
     } else if (lastFocusedReactant == 2) {
       reactant2Controller.text = element;
     }
+
+    await DBHelper.instance.add(
+      reactant1Controller.text,
+      reactant2Controller.text,
+    );
   }
 
   void _openPeriodicTablePopup() {
@@ -93,7 +140,7 @@ class _BlankPageState extends State<BlankPage> {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
-          icon: Icon(Icons.table_chart),
+          icon: Icon(Icons.science_sharp),
           tooltip: 'Open Periodic Table',
           onPressed: _openPeriodicTablePopup,
         ),
@@ -174,6 +221,60 @@ class _BlankPageState extends State<BlankPage> {
           );
         },
       ),
+    );
+  }
+}
+
+class SettingsPage extends StatefulWidget {
+  @override
+  _SettingsPageState createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  List<Map<String, dynamic>> history = [];
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    final data = await DBHelper.instance.getAll();
+    setState(() {
+      history = data;
+    });
+  }
+
+  Future<void> clear() async {
+    await DBHelper.instance.clear();
+    load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('History'),
+        actions: [
+          IconButton(
+            icon: Icon(Icons.delete),
+            onPressed: clear,
+          ),
+        ],
+      ),
+      body: history.isEmpty
+          ? Center(child: Text('No data'))
+          : ListView.builder(
+              itemCount: history.length,
+              itemBuilder: (context, index) {
+                final h = history[index];
+                return ListTile(
+                  title: Text('${h['r1']} + ${h['r2']}'),
+                  subtitle: Text(h['time']),
+                );
+              },
+            ),
     );
   }
 }
