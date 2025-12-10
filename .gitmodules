@@ -1,0 +1,3 @@
+[submodule "lib/futaba"]
+	path = lib/futaba
+	url = git@github.com:alchemist-ml/futaba.git
