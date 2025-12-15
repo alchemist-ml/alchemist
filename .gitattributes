@@ -1,0 +1,6 @@
+*.dart linguist-language=Dart
+
+linux/** linguist-vendored=true
+web/** linguist-vendored=true
+windows/** linguist-vendored=true
+android/** linguist-vendored=true
