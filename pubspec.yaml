@@ -1,4 +1,4 @@
-name: Alchemist
+name: alchemist
 description: "forward synthesis and retrosynthesis"
 publish_to: 'none'
 version: 1.0.0+1
