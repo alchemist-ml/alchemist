@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:alchemist/Periodic_table_page.dart';
 
 void main() {
   runApp(const App());
@@ -47,7 +48,21 @@ class _AlchemistState extends State<Alchemist> {
               child: Text('History'),
             ),
             TextButton(
-              onPressed: () {},
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => PeriodicTablePage(
+                      onElementSelected: (symbol) {
+                        Navigator.pop(context);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Selected $symbol')),
+                        );
+                      },
+                    ),
+                  ),
+                );
+              },
               style: TextButton.styleFrom(foregroundColor: Colors.white),
               child: Text('Periodic table'),
             ),
