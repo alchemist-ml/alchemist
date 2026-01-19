@@ -333,6 +333,7 @@ class PeriodicTablePage extends StatelessWidget {
                               ),
                               onPressed: () {
                                 onElementSelected(symbol);
+                                Navigator.pop(context);
                               },
                               child: Text(
                                 symbol,
