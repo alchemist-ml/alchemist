@@ -666,7 +666,7 @@ class _AlchemistState extends State<Alchemist>
           const SizedBox(height: 8),
           Text(
             _mode == ReactionMode.organic
-                ? 'Running organic prediction via Flask...'
+                ? 'Running organic prediction...'
                 : 'Running inorganic algorithm...',
             style: TextStyle(color: _secondaryTextColor, fontSize: 13),
           ),
