@@ -36,7 +36,7 @@ class _AppState extends State<App> {
       title: 'Alchemist',
       theme: _buildLightTheme(),
       darkTheme: _buildDarkTheme(),
-      themeMode: themeNotifier.isDark ? ThemeMode.dark : ThemeMode.light,
+      themeMode: ThemeMode.dark,
       home: const Alchemist(),
     );
   }
@@ -1000,7 +1000,6 @@ class _AlchemistState extends State<Alchemist>
             );
           }),
           const Spacer(),
-          _themeToggleButton(),
         ],
       ),
     );
@@ -1049,69 +1048,7 @@ class _AlchemistState extends State<Alchemist>
       itemBuilder: (_) => items,
     );
   }
-  Widget _themeToggleButton() {
-    return GestureDetector(
-      onTap: () => themeNotifier.toggle(),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-        width: 68,
-        height: 32,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          color: _isDark ? const Color(0xFF2A2A40) : const Color(0xFFDDE3FF),
-          border: Border.all(
-              color: _isDark ? const Color(0xFF4FC3F7) : const Color(0xFF1565C0),
-              width: 1.5),
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Positioned(
-              left: 7,
-              child: Text('🌙',
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: _isDark ? const Color(0xFF4FC3F7) : Colors.grey.shade400)),
-            ),
-            Positioned(
-              right: 7,
-              child: Text('☀️',
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: _isDark ? Colors.grey.shade600 : const Color(0xFF1565C0))),
-            ),
-            AnimatedAlign(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeInOut,
-              alignment:
-                  _isDark ? Alignment.centerLeft : Alignment.centerRight,
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: _isDark
-                      ? const Color(0xFF4FC3F7)
-                      : const Color(0xFF1565C0),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (_isDark
-                              ? const Color(0xFF4FC3F7)
-                              : const Color(0xFF1565C0))
-                          .withValues(alpha: 0.4),
-                      blurRadius: 8,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  // Theme toggle button removed; the app now always uses dark mode.
   Widget _buildLeftPanel() {
     return Container(
       width: 280,
