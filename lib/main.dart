@@ -4,11 +4,50 @@ import 'package:flutter/material.dart';
 import 'package:alchemist/periodic_table_page.dart';
 import 'package:http/http.dart' as http;
 import 'database.dart';
+
 String _joinPath(String base, String name) =>
     '$base${Platform.pathSeparator}$name';
-void main() {
+
+class FlaskServer {
+  static Process? _process;
+  static bool _running = false;
+
+  static bool get isRunning => _running;
+
+  static Future<void> start() async {
+    if (_running) return;
+    _process = await Process.start(
+      'python',
+      ['lib/futaba/organic.py'],
+      runInShell: true,
+    );
+    _running = true;
+    _process!.stdout.transform(utf8.decoder).listen((data) {
+      debugPrint('[Flask stdout] $data');
+    });
+    _process!.stderr.transform(utf8.decoder).listen((data) {
+      debugPrint('[Flask stderr] $data');
+    });
+    await Future.delayed(const Duration(seconds: 3));
+  }
+
+  static void stop() {
+    _process?.kill();
+    _process = null;
+    _running = false;
+  }
+}
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await FlaskServer.start();
+  } catch (e) {
+    debugPrint('Flask start failed: $e');
+  }
   runApp(const App());
 }
+
 class ThemeNotifier extends ChangeNotifier {
   bool _isDark = true;
   bool get isDark => _isDark;
@@ -17,18 +56,28 @@ class ThemeNotifier extends ChangeNotifier {
     notifyListeners();
   }
 }
+
 final themeNotifier = ThemeNotifier();
+
 class App extends StatefulWidget {
   const App({super.key});
   @override
   State<App> createState() => _AppState();
 }
+
 class _AppState extends State<App> {
   @override
   void initState() {
     super.initState();
     themeNotifier.addListener(() => setState(() {}));
   }
+
+  @override
+  void dispose() {
+    FlaskServer.stop();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -40,6 +89,7 @@ class _AppState extends State<App> {
       home: const Alchemist(),
     );
   }
+
   ThemeData _buildDarkTheme() => ThemeData(
         brightness: Brightness.dark,
         fontFamily: 'RobotoMono',
@@ -50,6 +100,7 @@ class _AppState extends State<App> {
           surface: Color(0xFF1C1C22),
         ),
       );
+
   ThemeData _buildLightTheme() => ThemeData(
         brightness: Brightness.light,
         fontFamily: 'RobotoMono',
@@ -61,7 +112,9 @@ class _AppState extends State<App> {
         ),
       );
 }
+
 enum ReactionMode { organic, inorganic }
+
 class ChemicalInfo {
   final String name;
   final String formula;
@@ -70,6 +123,7 @@ class ChemicalInfo {
   final String molecularWeight;
   final String canonicalSMILES;
   final String isomericSMILES;
+
   ChemicalInfo({
     required this.name,
     required this.formula,
@@ -79,74 +133,37 @@ class ChemicalInfo {
     required this.canonicalSMILES,
     required this.isomericSMILES,
   });
-  factory ChemicalInfo.fromRawText(String rawText) {
-    final lines = rawText.split('\n');
-    String name = '';
-    String formula = '';
-    String iupacName = '';
-    List<String> synonyms = [];
-    String molecularWeight = '';
-    String canonicalSMILES = '';
-    String isomericSMILES = '';
-    for (String line in lines) {
-      if (line.startsWith('Name:')) {
-        name = line.substring(5).trim();
-      } else if (line.startsWith('Formula:')) {
-        formula = line.substring(8).trim();
-      } else if (line.contains('IUPAC')) {
-        iupacName = line.split(':').last.trim();
-      } else if (line.contains('Synonyms:')) {
-        final synLine = line.split(':').last.trim();
-        synonyms = synLine
-            .replaceAll('[', '')
-            .replaceAll(']', '')
-            .replaceAll("'", '')
-            .split(', ')
-            .where((s) => s.isNotEmpty)
-            .toList();
-      } else if (line.contains('Molecular wt.:')) {
-        molecularWeight = line.split(':').last.trim();
-      } else if (line.contains('Canonical SMILES:')) {
-        canonicalSMILES = line.split(':').last.trim();
-      } else if (line.contains('Isomeric SMILES:')) {
-        isomericSMILES = line.split(':').last.trim();
-      }
-    }
-    return ChemicalInfo(
-      name: name,
-      formula: formula,
-      iupacName: iupacName,
-      synonyms: synonyms,
-      molecularWeight: molecularWeight,
-      canonicalSMILES: canonicalSMILES,
-      isomericSMILES: isomericSMILES,
-    );
-  }
+
   factory ChemicalInfo.fromFormula(String formula) {
     final cleanFormula = formula.trim();
     return ChemicalInfo(
       name: cleanFormula.toUpperCase(),
       formula: cleanFormula,
-      iupacName: 'iupac_name_for_$cleanFormula',
-      synonyms: ['Synonym_1_$cleanFormula', 'Synonym_2_$cleanFormula'],
-      molecularWeight: '${(cleanFormula.length * 15).toDouble()}.00',
-      canonicalSMILES: 'CCO',
-      isomericSMILES: 'CCO',
+      iupacName: '',
+      synonyms: [],
+      molecularWeight: '',
+      canonicalSMILES: '',
+      isomericSMILES: '',
     );
   }
 }
+
 class ReactionResult {
   final List<ChemicalInfo> reactants;
   final List<ChemicalInfo> products;
   final String equation;
   final String? imageBase64;
+  final String? catalyst;
+
   ReactionResult({
     required this.reactants,
     required this.products,
     required this.equation,
     this.imageBase64,
+    this.catalyst,
   });
 }
+
 class PythonBackend {
   static Future<ChemicalInfo> getChemicalInfo(
       String query, String queryType) async {
@@ -170,6 +187,7 @@ class PythonBackend {
       isomericSMILES: data['iso_smiles'],
     );
   }
+
   static Future<List<ChemicalInfo>> getChemicalsInfo(
       List<String> formulas) async {
     List<ChemicalInfo> infos = [];
@@ -182,15 +200,28 @@ class PythonBackend {
     }
     return infos;
   }
+
   static Future<ReactionResult> predictOrganicReaction(
-      List<String> formulas) async {
+      List<String> formulas, {String? catalyst}) async {
     final reactantInfos = await getChemicalsInfo(formulas);
     final reactantSmiles =
         reactantInfos.map((c) => c.isomericSMILES).toList();
+
+    List<String> reagents = [];
+    if (catalyst != null && catalyst.trim().isNotEmpty) {
+      try {
+        final catalystInfo =
+            await getChemicalInfo(catalyst.trim(), 'formula');
+        reagents = [catalystInfo.isomericSMILES];
+      } catch (_) {
+        reagents = [catalyst.trim()];
+      }
+    }
+
     final response = await http.post(
       Uri.parse('http://localhost:5000/predict'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'reactants': reactantSmiles, 'reagents': []}),
+      body: jsonEncode({'reactants': reactantSmiles, 'reagents': reagents}),
     );
     if (response.statusCode != 200) {
       throw Exception('Flask predict failed: ${response.statusCode}');
@@ -198,6 +229,7 @@ class PythonBackend {
     final data = jsonDecode(response.body);
     final reactionStr = data['reaction'] as String;
     final imageBase64 = data['image_base64'] as String?;
+
     final productSmiles = reactionStr.split('.');
     final productInfos = <ChemicalInfo>[];
     for (final smiles in productSmiles) {
@@ -209,20 +241,34 @@ class PythonBackend {
         }
       }
     }
+
+    final reactantStr = reactantInfos.map((c) => c.formula).join(' + ');
+    final productStr = productInfos.map((c) => c.formula).join(' + ');
+
     return ReactionResult(
       reactants: reactantInfos,
       products: productInfos,
-      equation:
-          '${reactantInfos.map((c) => c.formula).join(' + ')} → ${productInfos.map((c) => c.formula).join(' + ')}',
+      equation: '$reactantStr → $productStr',
       imageBase64: imageBase64,
+      catalyst: catalyst != null && catalyst.trim().isNotEmpty
+          ? catalyst.trim()
+          : null,
     );
   }
+
   static Future<ReactionResult> predictInorganicReaction(
-      List<String> formulas) async {
+      List<String> formulas, {String? catalyst}) async {
     final reactantInfos = await getChemicalsInfo(formulas);
+
+    final args = [...formulas];
+    if (catalyst != null && catalyst.trim().isNotEmpty) {
+      args.add('--catalyst');
+      args.add(catalyst.trim());
+    }
+
     final result = await Process.run(
       'python',
-      ['lib/futaba/inorganic.py', ...formulas],
+      ['lib/futaba/inorganic.py', ...args],
       runInShell: true,
     );
     if (result.exitCode != 0) {
@@ -234,8 +280,10 @@ class PythonBackend {
     }
     final data = jsonDecode(stdout) as Map<String, dynamic>;
     if (data.containsKey('error')) throw Exception(data['error']);
+
     final productFormulas = List<String>.from(data['products'] ?? []);
     final imageBase64 = data['image_base64'] as String?;
+
     final productInfos = <ChemicalInfo>[];
     for (final formula in productFormulas) {
       try {
@@ -244,20 +292,28 @@ class PythonBackend {
         productInfos.add(ChemicalInfo.fromFormula(formula));
       }
     }
+
+    final reactantStr = reactantInfos.map((c) => c.formula).join(' + ');
+    final productStr = productInfos.map((c) => c.formula).join(' + ');
+
     return ReactionResult(
       reactants: reactantInfos,
       products: productInfos,
-      equation:
-          '${reactantInfos.map((c) => c.formula).join(' + ')} → ${productInfos.map((c) => c.formula).join(' + ')}',
+      equation: '$reactantStr → $productStr',
       imageBase64: imageBase64,
+      catalyst: catalyst != null && catalyst.trim().isNotEmpty
+          ? catalyst.trim()
+          : null,
     );
   }
 }
+
 class Alchemist extends StatefulWidget {
   const Alchemist({super.key});
   @override
   State<Alchemist> createState() => _AlchemistState();
 }
+
 class _AlchemistState extends State<Alchemist>
     with SingleTickerProviderStateMixin {
   List<TextEditingController> controllers = [];
@@ -265,11 +321,18 @@ class _AlchemistState extends State<Alchemist>
   Widget output = const SizedBox();
   int currentFocusedIndex = -1;
   bool isLoading = false;
+  bool _serverReady = FlaskServer.isRunning;
   ReactionResult? lastReaction;
   ReactionMode _mode = ReactionMode.organic;
   final ChemStorage _storage = ChemStorage();
+
+  bool _showCatalyst = false;
+  final TextEditingController _catalystController = TextEditingController();
+  final FocusNode _catalystFocusNode = FocusNode();
+
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
+
   @override
   void initState() {
     super.initState();
@@ -283,14 +346,26 @@ class _AlchemistState extends State<Alchemist>
     _pulseAnimation =
         Tween<double>(begin: 0.7, end: 1.0).animate(_pulseController);
     themeNotifier.addListener(() => setState(() {}));
+    if (!_serverReady) _startServer();
   }
+
+  Future<void> _startServer() async {
+    try {
+      await FlaskServer.start();
+    } catch (_) {}
+    if (mounted) setState(() => _serverReady = true);
+  }
+
   @override
   void dispose() {
     for (final c in controllers) { c.dispose(); }
     for (final f in focusNodes) { f.dispose(); }
+    _catalystController.dispose();
+    _catalystFocusNode.dispose();
     _pulseController.dispose();
     super.dispose();
   }
+
   void _addController() {
     final controller = TextEditingController();
     final focusNode = FocusNode();
@@ -301,7 +376,9 @@ class _AlchemistState extends State<Alchemist>
       if (focusNode.hasFocus) currentFocusedIndex = index;
     });
   }
+
   void addTextBox() => setState(_addController);
+
   void deleteTextBox(int index) {
     if (index < 0 || index >= controllers.length) return;
     controllers[index].dispose();
@@ -315,6 +392,7 @@ class _AlchemistState extends State<Alchemist>
       }
     });
   }
+
   void react() async {
     final formulas =
         controllers.map((c) => c.text).where((t) => t.isNotEmpty).toList();
@@ -325,21 +403,35 @@ class _AlchemistState extends State<Alchemist>
       });
       return;
     }
+
+    final catalyst = _showCatalyst && _catalystController.text.trim().isNotEmpty
+        ? _catalystController.text.trim()
+        : null;
+
     setState(() {
       isLoading = true;
       output = _buildLoadingDisplay(formulas);
     });
+
     try {
       final ReactionResult result;
       if (_mode == ReactionMode.organic) {
-        result = await PythonBackend.predictOrganicReaction(formulas);
+        result = await PythonBackend.predictOrganicReaction(
+          formulas,
+          catalyst: catalyst,
+        );
       } else {
-        result = await PythonBackend.predictInorganicReaction(formulas);
+        result = await PythonBackend.predictInorganicReaction(
+          formulas,
+          catalyst: catalyst,
+        );
       }
+
       if (_storage.workspacePath != null) {
         await _storage.saveReaction({
           'input_formulas': formulas,
           'equation': result.equation,
+          'catalyst': catalyst,
           'reactants': result.reactants
               .map((c) => {'name': c.name, 'formula': c.formula})
               .toList(),
@@ -351,6 +443,7 @@ class _AlchemistState extends State<Alchemist>
           'mode': _mode.name,
         });
       }
+
       setState(() {
         isLoading = false;
         lastReaction = result;
@@ -363,6 +456,7 @@ class _AlchemistState extends State<Alchemist>
       });
     }
   }
+
   Future<void> _selectWorkspace() async {
     final selected = await _storage.selectWorkspace();
     if (selected && mounted) {
@@ -370,10 +464,12 @@ class _AlchemistState extends State<Alchemist>
           .showSnackBar(const SnackBar(content: Text('Workspace selected')));
     }
   }
+
   Future<void> _openChemFile() async {
     final data = await _storage.openChemFile();
     if (data != null && mounted) _loadReactionFromData(data);
   }
+
   Future<void> _createChemFile() async {
     if (_storage.workspacePath == null) {
       _showWorkspaceRequiredDialog();
@@ -423,6 +519,7 @@ class _AlchemistState extends State<Alchemist>
           .showSnackBar(SnackBar(content: Text('Created $name')));
     }
   }
+
   Future<void> _createFolder() async {
     if (_storage.workspacePath == null) {
       _showWorkspaceRequiredDialog();
@@ -460,6 +557,7 @@ class _AlchemistState extends State<Alchemist>
           .showSnackBar(SnackBar(content: Text('Created folder $folderName')));
     }
   }
+
   void _showWorkspaceRequiredDialog() {
     showDialog(
       context: context,
@@ -476,6 +574,7 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   Future<void> _showHistoryDialog() async {
     final recentList = await _storage.getRecentReactionsInfo();
     if (recentList.isEmpty) {
@@ -530,11 +629,13 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   void _loadReactionFromData(Map<String, dynamic> data) {
     for (var c in controllers) { c.dispose(); }
     for (var f in focusNodes) { f.dispose(); }
     controllers.clear();
     focusNodes.clear();
+
     final inputFormulas = data['input_formulas'] as List?;
     if (inputFormulas != null) {
       for (var formula in inputFormulas) {
@@ -548,6 +649,16 @@ class _AlchemistState extends State<Alchemist>
       _addController();
       _addController();
     }
+
+    final savedCatalyst = data['catalyst'] as String?;
+    if (savedCatalyst != null && savedCatalyst.isNotEmpty) {
+      _catalystController.text = savedCatalyst;
+      _showCatalyst = true;
+    } else {
+      _catalystController.clear();
+      _showCatalyst = false;
+    }
+
     final reactants = (data['reactants'] as List)
         .map((r) => ChemicalInfo(
               name: r['name'],
@@ -559,6 +670,7 @@ class _AlchemistState extends State<Alchemist>
               isomericSMILES: '',
             ))
         .toList();
+
     final products = (data['products'] as List)
         .map((p) => ChemicalInfo(
               name: p['name'],
@@ -570,16 +682,19 @@ class _AlchemistState extends State<Alchemist>
               isomericSMILES: '',
             ))
         .toList();
+
     setState(() {
       lastReaction = ReactionResult(
         reactants: reactants,
         products: products,
         equation: data['equation'] ?? '',
         imageBase64: data['image_base64'],
+        catalyst: savedCatalyst,
       );
       output = _buildChemistryDisplay(lastReaction!);
     });
   }
+
   bool get _isDark => themeNotifier.isDark;
   Color get _scaffoldBg =>
       _isDark ? const Color(0xFF111114) : const Color(0xFFF0F2F8);
@@ -587,7 +702,8 @@ class _AlchemistState extends State<Alchemist>
       _isDark ? const Color(0xFF1C1C22) : const Color(0xFFFFFFFF);
   Color get _appBarBg =>
       _isDark ? const Color(0xFF0D0D10) : const Color(0xFFE8EAF2);
-  Color get _primaryTextColor => _isDark ? Colors.white : const Color(0xFF1A1A2E);
+  Color get _primaryTextColor =>
+      _isDark ? Colors.white : const Color(0xFF1A1A2E);
   Color get _secondaryTextColor =>
       _isDark ? Colors.grey.shade400 : Colors.grey.shade600;
   Color get _surfaceColor =>
@@ -600,6 +716,8 @@ class _AlchemistState extends State<Alchemist>
       _isDark ? const Color(0xFF4FC3F7) : const Color(0xFF1565C0);
   Color get _accentGreen =>
       _isDark ? const Color(0xFF00E5A0) : const Color(0xFF00796B);
+  Color get _catalystColor => const Color(0xFFFFB300);
+
   Widget _styledDialog(
       {required String title,
       required Widget content,
@@ -614,6 +732,7 @@ class _AlchemistState extends State<Alchemist>
       actions: actions,
     );
   }
+
   Widget _styledTextField(TextEditingController ctrl, String hint,
       {String? helper}) {
     return TextField(
@@ -633,6 +752,7 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   Widget _buildLoadingDisplay(List<String> formulas) {
     return Center(
       child: Column(
@@ -646,7 +766,9 @@ class _AlchemistState extends State<Alchemist>
                 fontSize: 13,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 2,
-                color: _mode == ReactionMode.organic ? _accentGreen : _accentBlue,
+                color: _mode == ReactionMode.organic
+                    ? _accentGreen
+                    : _accentBlue,
               ),
             ),
           ),
@@ -654,7 +776,8 @@ class _AlchemistState extends State<Alchemist>
           SizedBox(
             width: 200,
             child: LinearProgressIndicator(
-              color: _mode == ReactionMode.organic ? _accentGreen : _accentBlue,
+              color:
+                  _mode == ReactionMode.organic ? _accentGreen : _accentBlue,
               backgroundColor: _borderColor,
             ),
           ),
@@ -674,6 +797,124 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
+  Widget _buildServerLoadingScreen() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          CircularProgressIndicator(color: _accentBlue),
+          const SizedBox(height: 20),
+          Text(
+            'Starting Flask server...',
+            style: TextStyle(
+              color: _primaryTextColor,
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.5,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Initializing lib/futaba/organic.py',
+            style: TextStyle(color: _secondaryTextColor, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEquationBox(ReactionResult result) {
+    final accent =
+        _mode == ReactionMode.organic ? _accentGreen : _accentBlue;
+    final hasCatalyst =
+        result.catalyst != null && result.catalyst!.isNotEmpty;
+
+    final parts = result.equation.split(' → ');
+    final leftSide = parts.isNotEmpty ? parts[0] : result.equation;
+    final rightSide = parts.length > 1 ? parts[1] : '';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 36),
+      decoration: BoxDecoration(
+        color: _panelBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent, width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(alpha: 0.15),
+            blurRadius: 20,
+            spreadRadius: 2,
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(
+              leftSide,
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.bold,
+                color: _primaryTextColor,
+                letterSpacing: 1.0,
+                fontFamily: 'Times New Roman',
+              ),
+              textAlign: TextAlign.right,
+            ),
+          ),
+          const SizedBox(width: 16),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (hasCatalyst) ...[
+                Text(
+                  result.catalyst!,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _catalystColor,
+                    fontFamily: 'RobotoMono',
+                    letterSpacing: 0.4,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 2),
+              ],
+              Text(
+                '⟶',
+                style: TextStyle(
+                  fontSize: 36,
+                  color: accent,
+                  fontWeight: FontWeight.w300,
+                  height: 1.0,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(width: 16),
+          Flexible(
+            child: Text(
+              rightSide,
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.bold,
+                color: _primaryTextColor,
+                letterSpacing: 1.0,
+                fontFamily: 'Times New Roman',
+              ),
+              textAlign: TextAlign.left,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildChemistryDisplay(ReactionResult result) {
     return SingleChildScrollView(
       child: Column(
@@ -691,42 +932,7 @@ class _AlchemistState extends State<Alchemist>
             if (i < result.reactants.length - 1) const SizedBox(height: 16),
           ],
           if (result.reactants.isNotEmpty) const SizedBox(height: 24),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-            decoration: BoxDecoration(
-              color: _panelBg,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                  color: _mode == ReactionMode.organic
-                      ? _accentGreen
-                      : _accentBlue,
-                  width: 2),
-              boxShadow: [
-                BoxShadow(
-                  color: (_mode == ReactionMode.organic
-                          ? _accentGreen
-                          : _accentBlue)
-                      .withValues(alpha: 0.15),
-                  blurRadius: 20,
-                  spreadRadius: 2,
-                ),
-              ],
-            ),
-            child: Center(
-              child: Text(
-                result.equation,
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: _primaryTextColor,
-                  letterSpacing: 1.0,
-                  fontFamily: 'Times New Roman',
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
+          _buildEquationBox(result),
           if (result.imageBase64 != null && result.imageBase64!.isNotEmpty)
             _buildReactionImage(result.imageBase64!),
           const SizedBox(height: 24),
@@ -744,7 +950,8 @@ class _AlchemistState extends State<Alchemist>
               border: Border.all(color: _borderColor),
             ),
             child: Text(
-              '${result.reactants.length} reactant(s) → ${result.products.length} product(s)  •  mode: ${_mode.name}',
+              '${result.reactants.length} reactant(s) → ${result.products.length} product(s)  •  mode: ${_mode.name}'
+              '${result.catalyst != null ? '  •  catalyst: ${result.catalyst}' : ''}',
               style: TextStyle(color: _secondaryTextColor, fontSize: 13),
             ),
           ),
@@ -752,6 +959,7 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   Widget _buildReactionImage(String imageBase64) {
     try {
       final imageBytes = base64Decode(imageBase64);
@@ -773,8 +981,8 @@ class _AlchemistState extends State<Alchemist>
                     color: _accentGreen)),
             const SizedBox(height: 12),
             Center(
-                child:
-                    Image.memory(imageBytes, fit: BoxFit.contain, height: 280)),
+                child: Image.memory(imageBytes,
+                    fit: BoxFit.contain, height: 280)),
           ],
         ),
       );
@@ -782,15 +990,18 @@ class _AlchemistState extends State<Alchemist>
       return const SizedBox();
     }
   }
+
   Widget _buildChemicalCard(
       {required String title, required ChemicalInfo chemical}) {
-    final accent = _mode == ReactionMode.organic ? _accentGreen : _accentBlue;
+    final accent =
+        _mode == ReactionMode.organic ? _accentGreen : _accentBlue;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: _panelBg,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: accent.withValues(alpha: 0.4), width: 1.5),
+        border:
+            Border.all(color: accent.withValues(alpha: 0.4), width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -827,9 +1038,7 @@ class _AlchemistState extends State<Alchemist>
                     _buildPropertyRow(
                         'Synonyms:',
                         chemical.synonyms.isNotEmpty
-                            ? chemical.synonyms
-                                .map((s) => "'$s'")
-                                .join(', ')
+                            ? chemical.synonyms.map((s) => "'$s'").join(', ')
                             : 'None available'),
                   ],
                 ),
@@ -839,7 +1048,8 @@ class _AlchemistState extends State<Alchemist>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildPropertyRow('Molecular wt.:', chemical.molecularWeight),
+                    _buildPropertyRow(
+                        'Molecular wt.:', chemical.molecularWeight),
                     _buildPropertyRow(
                         'Canonical SMILES:', chemical.canonicalSMILES),
                     _buildPropertyRow(
@@ -853,6 +1063,7 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   Widget _buildPropertyRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -878,6 +1089,7 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   Widget _buildErrorDisplay(List<String> formulas, String error) {
     return Container(
       padding: const EdgeInsets.all(20),
@@ -915,16 +1127,17 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   Widget _modeBadge(ReactionMode mode) {
     final isOrganic = mode == ReactionMode.organic;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       decoration: BoxDecoration(
-        color: (isOrganic ? _accentGreen : _accentBlue).withValues(alpha: 0.12),
+        color: (isOrganic ? _accentGreen : _accentBlue)
+            .withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-            color: isOrganic ? _accentGreen : _accentBlue,
-            width: 1),
+            color: isOrganic ? _accentGreen : _accentBlue, width: 1),
       ),
       child: Text(
         isOrganic ? 'Organic' : 'Inorganic',
@@ -937,21 +1150,25 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _scaffoldBg,
-      appBar: _buildAppBar(),
-      body: SafeArea(
-        child: Row(
-          children: [
-            _buildLeftPanel(),
-            _buildRightPanel(),
-          ],
-        ),
-      ),
+      appBar: _serverReady ? _buildAppBar() : null,
+      body: !_serverReady
+          ? _buildServerLoadingScreen()
+          : SafeArea(
+              child: Row(
+                children: [
+                  _buildLeftPanel(),
+                  _buildRightPanel(),
+                ],
+              ),
+            ),
     );
   }
+
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
       backgroundColor: _appBarBg,
@@ -972,7 +1189,7 @@ class _AlchemistState extends State<Alchemist>
           _divider(),
           const SizedBox(width: 24),
           _menuButton('File', [
-          _menuItem('Open File', () => _openChemFile()),
+            _menuItem('Open File', () => _openChemFile()),
             _menuItem('Open Folder', () => _selectWorkspace()),
             _menuItem('Create File', () => _createChemFile()),
             _menuItem('Create Folder', () => _createFolder()),
@@ -1004,10 +1221,14 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   Widget _divider() {
     return Container(
-        width: 1, height: 20, color: _borderColor.withValues(alpha: 0.6));
+        width: 1,
+        height: 20,
+        color: _borderColor.withValues(alpha: 0.6));
   }
+
   Widget _appBarTextButton(String label, VoidCallback onPressed) {
     return TextButton(
       onPressed: onPressed,
@@ -1016,20 +1237,27 @@ class _AlchemistState extends State<Alchemist>
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
-      child: Text(label, style: TextStyle(color: _primaryTextColor, fontSize: 13)),
+      child: Text(label,
+          style: TextStyle(color: _primaryTextColor, fontSize: 13)),
     );
   }
-  PopupMenuItem<VoidCallback> _menuItem(String label, VoidCallback action) {
+
+  PopupMenuItem<VoidCallback> _menuItem(
+      String label, VoidCallback action) {
     return PopupMenuItem<VoidCallback>(
       value: action,
-      child: Text(label, style: TextStyle(color: _primaryTextColor, fontSize: 13)),
+      child: Text(label,
+          style: TextStyle(color: _primaryTextColor, fontSize: 13)),
     );
   }
-  Widget _menuButton(String label, List<PopupMenuItem<VoidCallback>> items) {
+
+  Widget _menuButton(
+      String label, List<PopupMenuItem<VoidCallback>> items) {
     return PopupMenuButton<VoidCallback>(
       onSelected: (fn) => fn(),
       offset: const Offset(0, 44),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      shape:
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       color: _surfaceColor,
       elevation: 6,
       child: Padding(
@@ -1041,14 +1269,15 @@ class _AlchemistState extends State<Alchemist>
                 style: TextStyle(color: _primaryTextColor, fontSize: 13)),
             const SizedBox(width: 4),
             Text('▾',
-                style: TextStyle(color: _secondaryTextColor, fontSize: 13)),
+                style:
+                    TextStyle(color: _secondaryTextColor, fontSize: 13)),
           ],
         ),
       ),
       itemBuilder: (_) => items,
     );
   }
-  // Theme toggle button removed; the app now always uses dark mode.
+
   Widget _buildLeftPanel() {
     return Container(
       width: 280,
@@ -1060,7 +1289,8 @@ class _AlchemistState extends State<Alchemist>
         border: Border.all(color: _borderColor, width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: _isDark ? 0.3 : 0.08),
+            color:
+                Colors.black.withValues(alpha: _isDark ? 0.3 : 0.08),
             blurRadius: 20,
             offset: const Offset(0, 4),
           ),
@@ -1081,7 +1311,8 @@ class _AlchemistState extends State<Alchemist>
           Expanded(
             child: ListView.builder(
               itemCount: controllers.length,
-              itemBuilder: (context, index) => _buildInputBox(index),
+              itemBuilder: (context, index) =>
+                  _buildInputBoxWithCatalystButton(index),
             ),
           ),
           const SizedBox(height: 12),
@@ -1091,12 +1322,14 @@ class _AlchemistState extends State<Alchemist>
               onPressed: addTextBox,
               style: OutlinedButton.styleFrom(
                 foregroundColor: _accentBlue,
-                side: BorderSide(color: _accentBlue.withValues(alpha: 0.5)),
+                side:
+                    BorderSide(color: _accentBlue.withValues(alpha: 0.5)),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10)),
                 padding: const EdgeInsets.symmetric(vertical: 10),
               ),
-              child: const Text('Add Reactant', style: TextStyle(fontSize: 13)),
+              child: const Text('Add Reactant',
+                  style: TextStyle(fontSize: 13)),
             ),
           ),
           const SizedBox(height: 10),
@@ -1112,7 +1345,9 @@ class _AlchemistState extends State<Alchemist>
                       : _accentBlue,
                   foregroundColor: Colors.white,
                   disabledBackgroundColor:
-                      (_mode == ReactionMode.organic ? _accentGreen : _accentBlue)
+                      (_mode == ReactionMode.organic
+                              ? _accentGreen
+                              : _accentBlue)
                           .withValues(alpha: 0.4),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10)),
@@ -1130,7 +1365,8 @@ class _AlchemistState extends State<Alchemist>
                         child: CircularProgressIndicator(
                             strokeWidth: 2, color: Colors.white))
                     : const SizedBox.shrink(),
-                label: Text(isLoading ? 'Processing...' : 'React',
+                label: Text(
+                    isLoading ? 'Processing...' : 'React',
                     style: const TextStyle(
                         fontSize: 14, fontWeight: FontWeight.bold)),
               ),
@@ -1140,10 +1376,13 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   Widget _buildModeSelector() {
     return Container(
       decoration: BoxDecoration(
-        color: _isDark ? const Color(0xFF111114) : const Color(0xFFF0F2F8),
+        color: _isDark
+            ? const Color(0xFF111114)
+            : const Color(0xFFF0F2F8),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: _borderColor),
       ),
@@ -1163,6 +1402,7 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   Widget _modeTab({
     required String label,
     required ReactionMode mode,
@@ -1178,7 +1418,9 @@ class _AlchemistState extends State<Alchemist>
           margin: const EdgeInsets.all(4),
           padding: const EdgeInsets.symmetric(vertical: 9),
           decoration: BoxDecoration(
-            color: selected ? accentColor.withValues(alpha: 0.15) : Colors.transparent,
+            color: selected
+                ? accentColor.withValues(alpha: 0.15)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(9),
             border: selected
                 ? Border.all(color: accentColor, width: 1.5)
@@ -1199,6 +1441,7 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
   Widget _buildRightPanel() {
     return Expanded(
       child: Container(
@@ -1212,6 +1455,171 @@ class _AlchemistState extends State<Alchemist>
       ),
     );
   }
+
+  Widget _buildInputBoxWithCatalystButton(int index) {
+    return Column(
+      children: [
+        _buildInputBox(index),
+        if (index == 0) _buildCatalystToggleRow(),
+      ],
+    );
+  }
+
+  Widget _buildCatalystToggleRow() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  height: 1,
+                  color: _borderColor.withValues(alpha: 0.4),
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () {
+                  setState(() {
+                    _showCatalyst = !_showCatalyst;
+                    if (!_showCatalyst) {
+                      _catalystController.clear();
+                    } else {
+                      Future.delayed(
+                        const Duration(milliseconds: 80),
+                        () => _catalystFocusNode.requestFocus(),
+                      );
+                    }
+                  });
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: _showCatalyst
+                        ? _catalystColor.withValues(alpha: 0.15)
+                        : _inputFillColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: _showCatalyst
+                          ? _catalystColor.withValues(alpha: 0.7)
+                          : _borderColor,
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AnimatedRotation(
+                        turns: _showCatalyst ? 0.125 : 0,
+                        duration: const Duration(milliseconds: 200),
+                        child: Text(
+                          '+',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: _showCatalyst
+                                ? _catalystColor
+                                : _secondaryTextColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        _showCatalyst ? 'Remove Catalyst' : 'Add Catalyst',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.4,
+                          color: _showCatalyst
+                              ? _catalystColor
+                              : _secondaryTextColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Container(
+                  height: 1,
+                  color: _borderColor.withValues(alpha: 0.4),
+                ),
+              ),
+            ],
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeInOut,
+            child: _showCatalyst
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 4),
+                    child: _buildCatalystInputBox(),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCatalystInputBox() {
+    return Row(
+      children: [
+        Container(
+          width: 26,
+          height: 26,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: _catalystColor.withValues(alpha: 0.15),
+            border: Border.all(
+                color: _catalystColor.withValues(alpha: 0.5), width: 1),
+          ),
+          child: const Text('⚡', style: TextStyle(fontSize: 11)),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: TextField(
+            controller: _catalystController,
+            focusNode: _catalystFocusNode,
+            enabled: !isLoading,
+            style: TextStyle(
+              color: _catalystColor,
+              fontSize: 13,
+              fontFamily: 'RobotoMono',
+            ),
+            decoration: InputDecoration(
+              hintText: 'Catalyst formula...',
+              hintStyle: TextStyle(
+                  color: _catalystColor.withValues(alpha: 0.45),
+                  fontSize: 13),
+              filled: true,
+              fillColor: _catalystColor.withValues(alpha: 0.06),
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(9),
+                  borderSide: BorderSide.none),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(9),
+                borderSide: BorderSide(color: _catalystColor, width: 1.8),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(9),
+                borderSide: BorderSide(
+                    color: _catalystColor.withValues(alpha: 0.35), width: 1),
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12, vertical: 10),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildInputBox(int index) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -1223,7 +1631,9 @@ class _AlchemistState extends State<Alchemist>
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: (_mode == ReactionMode.organic ? _accentGreen : _accentBlue)
+              color: (_mode == ReactionMode.organic
+                      ? _accentGreen
+                      : _accentBlue)
                   .withValues(alpha: 0.15),
             ),
             child: Text('${index + 1}',
@@ -1246,8 +1656,8 @@ class _AlchemistState extends State<Alchemist>
                   fontFamily: 'RobotoMono'),
               decoration: InputDecoration(
                 hintText: 'Formula...',
-                hintStyle:
-                    TextStyle(color: _secondaryTextColor, fontSize: 13),
+                hintStyle: TextStyle(
+                    color: _secondaryTextColor, fontSize: 13),
                 filled: true,
                 fillColor: _inputFillColor,
                 border: OutlineInputBorder(
@@ -1261,8 +1671,8 @@ class _AlchemistState extends State<Alchemist>
                           : _accentBlue,
                       width: 1.8),
                 ),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12, vertical: 10),
               ),
             ),
           ),
@@ -1279,7 +1689,8 @@ class _AlchemistState extends State<Alchemist>
                   color: Colors.red.shade900.withValues(alpha: 0.2),
                 ),
                 child: Text('✕',
-                    style: TextStyle(fontSize: 11, color: Colors.red.shade400)),
+                    style: TextStyle(
+                        fontSize: 11, color: Colors.red.shade400)),
               ),
             ),
           ],
