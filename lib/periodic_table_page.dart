@@ -211,7 +211,7 @@ class _PeriodicTablePageState extends State<PeriodicTablePage>
 
     Color getColor(String symbol) {
       if (alkaliMetals.contains(symbol))        return const Color(0xFFE8776A);
-      if (alkalineEarthMetals.contains(symbol)) return const Color(0xFFE5AA5A);
+      if (alkalineEarthMetals.contains(symbol)) return const Color(0xFFFFE878);
       if (transitionMetals.contains(symbol))    return const Color(0xFF6699D4);
       if (metalloids.contains(symbol))          return const Color(0xFF4DBEAA);
       if (nonMetals.contains(symbol))           return const Color(0xFF6DC87A);
@@ -224,7 +224,7 @@ class _PeriodicTablePageState extends State<PeriodicTablePage>
 
     final groupColors = [
       {'name': 'Alkali Metals',         'color': const Color(0xFFE8776A)},
-      {'name': 'Alkaline Earth Metals', 'color': const Color(0xFFE5AA5A)},
+      {'name': 'Alkaline Earth Metals', 'color': const Color(0xFFFFE878)},
       {'name': 'Transition Metals',     'color': const Color(0xFF6699D4)},
       {'name': 'Metalloids',            'color': const Color(0xFF4DBEAA)},
       {'name': 'Non-Metals',            'color': const Color(0xFF6DC87A)},

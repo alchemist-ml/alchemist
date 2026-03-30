@@ -12,13 +12,13 @@ dependencies:
   dartpy: ^0.0.5
   http: ^1.0.0
   image: ^4.0.17
-  file_picker: ^6.1.1
+  file_picker: ^10.3.10
   path_provider: ^2.1.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^5.0.0
+  flutter_lints: ^6.0.0
   sqflite: ^2.4.2
 
 flutter:
