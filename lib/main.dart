@@ -2,54 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:alchemist/periodic_table_page.dart';
-import 'package:http/http.dart' as http;
 import 'database.dart';
 
 String _joinPath(String base, String name) =>
     '$base${Platform.pathSeparator}$name';
 
-class FlaskServer {
-  static Process? _process;
-  static bool _running = false;
-
-  static bool get isRunning => _running;
-
-  static Future<void> start() async {
-    if (_running) return;
-
-    final pythonExecutable = Platform.isWindows ? 'python' : 'python3';
-
-    _process = await Process.start(pythonExecutable, [
-      'lib/futaba/organic.py',
-    ], runInShell: true);
-
-    _running = true;
-
-    _process!.stdout.transform(utf8.decoder).listen((data) {
-      debugPrint('[Flask stdout] $data');
-    });
-
-    _process!.stderr.transform(utf8.decoder).listen((data) {
-      debugPrint('[Flask stderr] $data');
-    });
-
-    await Future.delayed(const Duration(seconds: 3));
-  }
-
-  static void stop() {
-    _process?.kill();
-    _process = null;
-    _running = false;
-  }
-}
-
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await FlaskServer.start();
-  } catch (e) {
-    debugPrint('Flask start failed: $e');
-  }
   runApp(const App());
 }
 
@@ -79,7 +38,6 @@ class _AppState extends State<App> {
 
   @override
   void dispose() {
-    FlaskServer.stop();
     super.dispose();
   }
 
@@ -174,16 +132,24 @@ class PythonBackend {
     String query,
     String queryType,
   ) async {
-    final response = await http.post(
-      Uri.parse('http://localhost:5000/chem_info'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'query': query, 'query_type': queryType}),
-    );
-    if (response.statusCode != 200) {
-      throw Exception('Failed to get chemical info: ${response.statusCode}');
+    final pythonExecutable = Platform.isWindows ? 'python' : 'python3';
+
+    final result = await Process.run(pythonExecutable, [
+      'lib/futaba/organic.py',
+      'chem_info',
+      '--query',
+      query,
+      '--query_type',
+      queryType,
+    ], runInShell: true);
+
+    if (result.exitCode != 0) {
+      throw Exception('Failed to get chemical info: ${result.stderr}');
     }
-    final data = jsonDecode(response.body);
+
+    final data = jsonDecode((result.stdout as String).trim());
     if (data.containsKey('error')) throw Exception(data['error']);
+
     return ChemicalInfo(
       name: data['name'],
       formula: data['formula'],
@@ -226,15 +192,24 @@ class PythonBackend {
       }
     }
 
-    final response = await http.post(
-      Uri.parse('http://localhost:5000/predict'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'reactants': reactantSmiles, 'reagents': reagents}),
-    );
-    if (response.statusCode != 200) {
-      throw Exception('Flask predict failed: ${response.statusCode}');
+    final pythonExecutable = Platform.isWindows ? 'python' : 'python3';
+
+    final result = await Process.run(pythonExecutable, [
+      'lib/futaba/organic.py',
+      'predict',
+      '--reactants',
+      jsonEncode(reactantSmiles),
+      '--reagents',
+      jsonEncode(reagents),
+    ], runInShell: true);
+
+    if (result.exitCode != 0) {
+      throw Exception('Organic script error: ${result.stderr}');
     }
-    final data = jsonDecode(response.body);
+
+    final data = jsonDecode((result.stdout as String).trim());
+    if (data.containsKey('error')) throw Exception(data['error']);
+
     final reactionStr = data['reaction'] as String;
     final imageBase64 = data['image_base64'] as String?;
 
@@ -332,7 +307,6 @@ class _AlchemistState extends State<Alchemist>
   Widget output = const SizedBox();
   int currentFocusedIndex = -1;
   bool isLoading = false;
-  bool _serverReady = FlaskServer.isRunning;
   ReactionResult? lastReaction;
   ReactionMode _mode = ReactionMode.organic;
   final ChemStorage _storage = ChemStorage();
@@ -359,14 +333,6 @@ class _AlchemistState extends State<Alchemist>
       end: 1.0,
     ).animate(_pulseController);
     themeNotifier.addListener(() => setState(() {}));
-    if (!_serverReady) _startServer();
-  }
-
-  Future<void> _startServer() async {
-    try {
-      await FlaskServer.start();
-    } catch (_) {}
-    if (mounted) setState(() => _serverReady = true);
   }
 
   @override
@@ -858,32 +824,6 @@ class _AlchemistState extends State<Alchemist>
     );
   }
 
-  Widget _buildServerLoadingScreen() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          CircularProgressIndicator(color: _accentBlue),
-          const SizedBox(height: 20),
-          Text(
-            'Starting Flask server...',
-            style: TextStyle(
-              color: _primaryTextColor,
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Initializing lib/futaba/organic.py',
-            style: TextStyle(color: _secondaryTextColor, fontSize: 12),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildEquationBox(ReactionResult result) {
     final accent = _mode == ReactionMode.organic ? _accentGreen : _accentBlue;
     final hasCatalyst = result.catalyst != null && result.catalyst!.isNotEmpty;
@@ -1245,12 +1185,10 @@ class _AlchemistState extends State<Alchemist>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _scaffoldBg,
-      appBar: _serverReady ? _buildAppBar() : null,
-      body: !_serverReady
-          ? _buildServerLoadingScreen()
-          : SafeArea(
-              child: Row(children: [_buildLeftPanel(), _buildRightPanel()]),
-            ),
+      appBar: _buildAppBar(),
+      body: SafeArea(
+        child: Row(children: [_buildLeftPanel(), _buildRightPanel()]),
+      ),
     );
   }
 
